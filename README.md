@@ -12,6 +12,11 @@ and test each service.
 | `EventCollectorServiceStack` | An HTTP API accepts events for processing through Lambda, Kinesis, Firehose, S3, Glue, and Athena. | [Event Collector Service](docs/event-collector-service/README.md) |
 | `OpenSearchServiceStack` | Ingests MovieLens data and serves title search with typo tolerance, genre filters, and JSON pagination. Autocomplete is planned. | [OpenSearch Movie Search Service](docs/opensearch-service/README.md) |
 
+Animated architecture diagrams: [all stacks](https://nitinsharma74.github.io/floci-aws-setup/),
+[Test Stack](https://nitinsharma74.github.io/floci-aws-setup/diagrams/test-stack.html),
+[Event Collector](https://nitinsharma74.github.io/floci-aws-setup/diagrams/event-collector-service.html) and
+[OpenSearch Movie Search](https://nitinsharma74.github.io/floci-aws-setup/diagrams/opensearch-service.html).
+
 The CDK entry point is [bin/app.ts](bin/app.ts). Stack definitions live in `lib/`,
 Lambda code in `stacks/`, and infrastructure and Python tests in `test/`.
 

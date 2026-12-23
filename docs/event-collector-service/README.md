@@ -6,7 +6,8 @@ The Event Collector Service receives application events through an HTTP API, val
 
 The service is currently developed and tested locally using Floci.
 
-The current architecture is:
+The current architecture is shown below and as an
+[animated diagram](https://nitinsharma74.github.io/floci-aws-setup/diagrams/event-collector-service.html):
 
 ```mermaid
 flowchart LR
@@ -16,8 +17,8 @@ flowchart LR
     D --> E[Kinesis to Firehose Lambda]
     E --> F[Amazon Data Firehose]
     F --> G[S3 Raw Events Bucket]
-    G --> H[AWS Glue Data Catalog]
-    H --> I[Amazon Athena]
+    G --> I[Amazon Athena]
+    H[AWS Glue Data Catalog] -.->|Table schema| I
 
     D -.-> J[Future Real-time Consumers]
 ```
@@ -39,10 +40,10 @@ Amazon Data Firehose
   ↓
 Amazon S3
   ↓
-AWS Glue
-  ↓
 Amazon Athena
 ```
+
+Athena reads the files directly from S3 and takes the table schema from AWS Glue.
 
 ---
 

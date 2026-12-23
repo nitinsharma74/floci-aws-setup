@@ -13,7 +13,8 @@ The service uses a MovieLens dataset stored in Amazon S3. An ingestion Lambda pr
 
 A search Lambda queries OpenSearch and returns ranked JSON movie results through an HTTP API. Title search tolerates typos, and an optional exact genre filter narrows results.
 
-The architecture is:
+The architecture is shown below and as an
+[animated diagram](https://nitinsharma74.github.io/floci-aws-setup/diagrams/opensearch-service.html):
 
 ```mermaid
 flowchart LR
