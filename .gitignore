@@ -1,8 +1,13 @@
 *.js
 !jest.config.js
-!docs/diagrams/diagram.js
+!docs/assets/diagram/*.js
 *.d.ts
 node_modules
+
+# Jekyll output and caches
+_site/
+.jekyll-cache/
+.sass-cache/
 
 # Python caches and virtual environments
 __pycache__/

@@ -1,0 +1,9 @@
+title: AWS Projects using Floci
+url: https://nitinsharma74.github.io
+baseurl: /floci-aws-setup
+repository: nitinsharma74/floci-aws-setup
+
+# Every docs/<slug>/README.md is a project page. Its title, summary and diagram come from _data/designs/<slug>.json.
+defaults:
+  - scope: { path: "" }
+    values: { layout: project }

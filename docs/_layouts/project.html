@@ -1,0 +1,81 @@
+---
+layout: default
+---
+{%- assign slug = page.url | remove: "/" -%}
+{%- assign design = site.data.designs[slug] -%}
+{%- comment %} The layout prints the title, so drop the README's own h1. {% endcomment -%}
+{%- assign readme = content | split: "</h1>" | last -%}
+{%- assign sections = readme | split: '<h2 id="' -%}
+<main>
+  <section class="stage" id="diagram" aria-label="Architecture diagram" style="--n:{{ design.nodes | size }}">
+    <div class="side">
+    <div class="title"><h1>{{ design.title | escape }}</h1><p>{{ design.summary | escape }}</p></div>
+    <div class="sheet" aria-live="polite"><p class="count"></p><h2></h2><p class="role"></p><p class="say"></p><dl></dl></div>
+    <div class="ctl">
+      <button type="button" class="next">Walk through</button>
+      <button type="button" class="back" hidden>Back</button>
+      <button type="button" class="close" hidden>Close</button>
+      <a class="more" href="#readme">Read the guide</a>
+    </div>
+    </div>
+    <button type="button" class="play">Pause</button>
+    <ul class="key" aria-label="Cables in the drawing">
+      {%- assign seen = "" %}
+      {%- for l in design.links %}
+      {%- unless seen contains l.kind %}
+      {%- assign seen = seen | append: l.kind %}
+      <li class="{{ l.kind }}">{% case l.kind %}{% when "data" %}Data{% when "batch" %}Batches{% when "query" %}Query data{% when "reply" %}Reply{% when "trigger" %}Trigger, no data{% when "lookup" %}Metadata only{% endcase %}</li>
+      {%- endunless %}
+      {%- endfor %}
+    </ul>
+    <canvas aria-hidden="true"></canvas>
+    <svg class="leads" aria-hidden="true"></svg>
+    <div class="tags"></div>
+    {% include parts.html %}
+  </section>
+  <script type="application/json" id="design">{{ design | jsonify | replace: "</", "<\/" }}</script>
+  {%- if design.questions %}
+  <section class="ask" id="questions">
+    <h2>Check yourself</h2>
+    <div>
+      {%- for q in design.questions %}
+      {%- assign part = design.nodes | where: "id", q.node | first %}
+      <details id="question-{{ forloop.index }}">
+        <summary>{{ q.ask | escape }}</summary>
+        <p>{{ q.answer | escape }}</p>
+        <p class="more"><a href="#diagram" data-part="{{ q.node | escape }}">Show {{ part.name | escape }} in the drawing</a> <a href="#{{ q.section | escape }}">Read about it in the guide</a></p>
+      </details>
+      {%- endfor %}
+    </div>
+  </section>
+  {%- endif %}
+  <div class="guide" id="readme">
+    <details class="toc" open>
+      <summary>Contents</summary>
+      <ul>
+        {%- for section in sections offset: 1 %}
+        <li><a href="#{{ section | split: '"' | first }}">{{ section | split: "</h2>" | first | split: '">' | last | strip_html }}</a></li>
+        {%- endfor %}
+      </ul>
+    </details>
+    <script>if (matchMedia('(max-width: 899px)').matches) document.querySelector('.toc').open = false;</script>
+    <article class="readme">
+{{ readme }}
+    </article>
+  </div>
+  <script>
+    { // Mark the section being read in the contents.
+      const links = [...document.querySelectorAll('.toc a')], heads = links.map(a => document.getElementById(a.hash.slice(1)));
+      const mark = () => { const now = heads.filter(h => h.getBoundingClientRect().top < 140).length - 1; links.forEach((a, i) => i === now ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current')); };
+      addEventListener('scroll', mark, { passive: true }); mark();
+    }
+  </script>
+</main>
+<footer class="foot">
+  <a href="{{ '/' | relative_url }}">All designs</a>
+  {%- if design.source %}
+  <a href="https://github.com/{{ site.repository }}/blob/main/{{ design.source }}">CDK stack on GitHub</a>
+  {%- else %}
+  <a href="https://github.com/{{ site.repository }}/tree/main/docs/{{ slug }}">This page on GitHub</a>
+  {%- endif %}
+</footer>

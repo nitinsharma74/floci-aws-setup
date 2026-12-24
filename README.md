@@ -8,14 +8,12 @@ and test each service.
 
 | Stack | What it does | Guide |
 | --- | --- | --- |
-| `TestStack` | An S3 upload invokes a Lambda that uppercases the file contents and writes them to a processed bucket. | [Stack source](lib/test-stack.ts) |
-| `EventCollectorServiceStack` | An HTTP API accepts events for processing through Lambda, Kinesis, Firehose, S3, Glue, and Athena. | [Event Collector Service](docs/event-collector-service/README.md) |
+| `EventCollectorServiceStack` | An HTTP API streams events through Lambda, Kinesis and Firehose into S3. Athena queries them, using the table schema in Glue. | [Event Collector Service](docs/event-collector-service/README.md) |
 | `OpenSearchServiceStack` | Ingests MovieLens data and serves title search with typo tolerance, genre filters, and JSON pagination. Autocomplete is planned. | [OpenSearch Movie Search Service](docs/opensearch-service/README.md) |
 
-Animated architecture diagrams: [all stacks](https://nitinsharma74.github.io/floci-aws-setup/),
-[Test Stack](https://nitinsharma74.github.io/floci-aws-setup/diagrams/test-stack.html),
-[Event Collector](https://nitinsharma74.github.io/floci-aws-setup/diagrams/event-collector-service.html) and
-[OpenSearch Movie Search](https://nitinsharma74.github.io/floci-aws-setup/diagrams/opensearch-service.html).
+The guides are also published with animated architecture diagrams: [all projects](https://nitinsharma74.github.io/floci-aws-setup/),
+[Event Collector](https://nitinsharma74.github.io/floci-aws-setup/event-collector-service/) and
+[OpenSearch Movie Search](https://nitinsharma74.github.io/floci-aws-setup/opensearch-service/).
 
 The CDK entry point is [bin/app.ts](bin/app.ts). Stack definitions live in `lib/`,
 Lambda code in `stacks/`, and infrastructure and Python tests in `test/`.
@@ -85,7 +83,7 @@ npx cdklocal bootstrap
 # Type-check the existing CDK app.
 npm run build
 
-# List the three stack names available for deployment.
+# List the stack names available for deployment.
 npx cdklocal list
 ```
 
@@ -114,15 +112,15 @@ aws cloudformation describe-stacks --stack-name OpenSearchServiceStack
 aws s3 ls
 ```
 
-For the other examples, substitute `TestStack` or `EventCollectorServiceStack`.
+For the event collector, substitute `EventCollectorServiceStack`.
 Follow the selected service guide for data upload, invocation, and verification.
-In particular, Floci may require the OpenSearch domain to be created separately;
-follow [Run locally](docs/opensearch-service/README.md#run-locally) to create the
-domain, upload the CSV, and run ingestion before searching.
+For the movie service, follow
+[Run it locally](https://nitinsharma74.github.io/floci-aws-setup/#run-locally) to upload
+the CSV and run ingestion before searching.
 
 ## Movie search quick start
 
-After completing [OpenSearch setup and ingestion](docs/opensearch-service/README.md#run-locally),
+After completing [OpenSearch setup and ingestion](https://nitinsharma74.github.io/floci-aws-setup/#run-locally),
 use API Gateway's local endpoint to search the data:
 
 ```bash
@@ -145,9 +143,9 @@ and that the shell uses the Floci environment. The JSON response contains
 `query`, `genre`, `total`, `movies`, and `nextCursor`. Follow the cursor to retrieve
 additional pages. The demo endpoint is unauthenticated.
 
-See [Search movies through the API](docs/opensearch-service/README.md#search-movies-through-the-api)
+See [Request and response](docs/opensearch-service/README.md#request-and-response)
 for parameters, sample responses, pagination, and errors. For direct Docker
-queries, see [Manually search and verify movie data](docs/opensearch-service/README.md#manually-search-and-verify-movie-data).
+queries, see [Try it](docs/opensearch-service/README.md#try-it).
 
 ## Run tests
 
@@ -159,10 +157,14 @@ npm run build
 npm test -- --runInBand
 ```
 
-Python unit tests cover movie-search queries, pagination, cursor validation,
-connection setup, and failures. See the commented environment and test commands
-in [Test the search implementation](docs/opensearch-service/README.md#test-the-search-implementation).
-These tests mock OpenSearch; deployed API checks use the commands in the service guide.
+```bash
+# Run the Python tests for the Lambda code and load runner.
+python3 -m venv .venv
+.venv/bin/pip install boto3 -r stacks/opensearch-service-stack/lambda/opensearch_search_lambda/requirements.txt
+.venv/bin/python -m unittest discover -s test/python
+```
+
+These tests mock AWS and OpenSearch; deployed API checks use the commands in the service guide.
 
 ## Recommended local workflow
 
@@ -263,8 +265,8 @@ access. Retry the failed synthesis, test, or deployment after fixing the cause.
 
 Floci may return an internal Docker address that your Mac cannot reach directly.
 Use the HTTP API URL for application searches, or run direct queries inside the
-OpenSearch container using the helper in
-[Manually search and verify movie data](docs/opensearch-service/README.md#manually-search-and-verify-movie-data).
+OpenSearch container as shown in
+[Try it](docs/opensearch-service/README.md#try-it).
 
 ## Local vs real AWS
 
@@ -290,7 +292,6 @@ npx cdk diff OpenSearchServiceStack
 Account `000000000000` indicates the local Floci environment. Review the actual
 account before any AWS deployment. The repository is a local demo, and AWS
 readiness requires additional work: the search API is public and unauthenticated,
-S3 bucket names are fixed, removal policies can delete data, and ingestion is
-missing some AWS permissions. See
-[OpenSearch permissions](docs/opensearch-service/README.md#opensearch-permissions)
-for the current permission boundaries and gaps.
+S3 bucket names are fixed, and removal policies can delete data. See
+[OpenSearch permissions](docs/opensearch-service/README.md#permissions)
+for the current permission boundaries.

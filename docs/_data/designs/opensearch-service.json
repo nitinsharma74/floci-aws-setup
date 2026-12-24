@@ -1,0 +1,167 @@
+{
+  "title": "OpenSearch Movie Search",
+  "summary": "An HTTP API searches the movies index. A weekly schedule reloads it from a CSV file.",
+  "source": "lib/opensearch-service-stack.ts",
+  "nodes": [
+    {
+      "id": "user",
+      "service": "client",
+      "name": "Client",
+      "at": [0, 0],
+      "number": 1,
+      "role": "searches for a movie",
+      "text": "Sends a title, a genre or both. To get the next page, it sends back the cursor from the last response.",
+      "settings": {
+        "Request": "GET /movies/search"
+      },
+      "screen": ["GET", "/movies/search", "?q=toy"],
+      "notes": ["Results come back here"]
+    },
+    {
+      "id": "gate",
+      "service": "api-gateway",
+      "name": "API Gateway",
+      "at": [1, 0],
+      "number": 2,
+      "role": "receives searches",
+      "text": "Passes each search to the search Lambda and returns its JSON response.",
+      "settings": {
+        "API": "movies-search-api",
+        "Route": "GET /movies/search"
+      },
+      "notes": ["One route: GET /movies/search"]
+    },
+    {
+      "id": "search",
+      "service": "lambda",
+      "name": "AWS Lambda",
+      "at": [2, 0],
+      "number": 3,
+      "role": "runs the search",
+      "text": "Runs typo-tolerant title searches with an optional exact genre filter. For paging, it opens a point-in-time (PIT) snapshot and continues with search_after, so pages stay consistent.",
+      "settings": {
+        "Function": "opensearch-stack-search-lambda",
+        "Runtime": "Python 3.13",
+        "Memory": "512 MB",
+        "Timeout": "25 seconds",
+        "Snapshot kept for": "5 minutes"
+      },
+      "notes": ["Forgives typos in titles"]
+    },
+    {
+      "id": "domain",
+      "service": "opensearch",
+      "name": "OpenSearch",
+      "at": [2, 1],
+      "number": 4,
+      "role": "holds the movies index",
+      "text": "Stores movie IDs, titles and genres. This is a single-node development setup.",
+      "settings": {
+        "Domain": "movies-search",
+        "Index": "movies",
+        "Version": "OpenSearch 2.11",
+        "Node": "One t3.small.search",
+        "Storage": "10 GiB EBS",
+        "Security": "HTTPS only, encrypted storage"
+      },
+      "notes": ["The index: movie IDs, titles and genres"]
+    },
+    {
+      "id": "load",
+      "service": "lambda",
+      "name": "AWS Lambda",
+      "at": [1, 2],
+      "role": "loads the index",
+      "text": "Creates the index if needed, reads the CSV and bulk-indexes it. Rerunning updates the same movies, but does not remove ones missing from the CSV. The run fails if any movie cannot be indexed.",
+      "settings": {
+        "Function": "opensearch-stack-ingestion-lambda",
+        "Runtime": "Python 3.13",
+        "Memory": "512 MB",
+        "Timeout": "15 minutes",
+        "Bulk size": "500 movies"
+      },
+      "notes": ["Up to 500 movies per request"]
+    },
+    {
+      "id": "bucket",
+      "service": "s3",
+      "name": "Amazon S3",
+      "at": [0, 2],
+      "role": "holds movies.csv",
+      "text": "Holds the MovieLens CSV until the next scheduled load. Someone uploads it; the upload does not start a load.",
+      "settings": {
+        "Bucket": "movies-data-bucket",
+        "Key": "raw/movies.csv"
+      },
+      "notes": ["raw/movies.csv"]
+    },
+    {
+      "id": "clock",
+      "service": "eventbridge",
+      "name": "EventBridge",
+      "at": [2, 2],
+      "role": "starts the weekly load",
+      "text": "Runs the ingestion Lambda once a week. Uploading a file does not start a load.",
+      "settings": {
+        "Schedule": "Sundays at 01:00 UTC"
+      },
+      "screen": ["SUN", "01:00"],
+      "notes": ["Only a trigger, no movie data"]
+    }
+  ],
+  "links": [
+    { "from": "user", "to": "gate", "kind": "data" },
+    { "from": "gate", "to": "search", "kind": "data" },
+    { "from": "search", "to": "domain", "kind": "data" },
+    { "from": "search", "to": "user", "kind": "reply", "label": "Results" },
+    { "from": "bucket", "to": "load", "kind": "data" },
+    { "from": "load", "to": "domain", "kind": "batch" },
+    { "from": "clock", "to": "load", "kind": "trigger" }
+  ],
+  "questions": [
+    {
+      "ask": "How does page two stay right while the index reloads?",
+      "answer": "The first request takes a point-in-time snapshot of the index, and every later page reads from that snapshot. Each page keeps it alive for another five minutes. If it expires, the API returns 410 and the search starts again.",
+      "node": "search",
+      "section": "request-and-response"
+    },
+    {
+      "ask": "Why does \"toy stroy\" still find Toy Story?",
+      "answer": "Title search allows small spelling differences in words of three letters or more, but every word must still match. This is about spelling, not meaning: it does not know that two different words mean the same thing.",
+      "node": "domain",
+      "section": "request-and-response"
+    },
+    {
+      "ask": "You upload a new CSV. What changes in search?",
+      "answer": "Nothing yet. Nothing watches the bucket, so the file waits until the Sunday load or until someone runs the ingestion Lambda.",
+      "node": "bucket",
+      "section": "how-the-data-flows"
+    },
+    {
+      "ask": "A movie disappears from the CSV. Does it leave the index?",
+      "answer": "No. Each load adds movies or updates them by ID. It never deletes the ones that are missing from the file.",
+      "node": "load",
+      "section": "how-the-data-flows"
+    },
+    {
+      "ask": "Would adding a second node speed this up?",
+      "answer": "Not by itself. The index has one primary shard and no replicas, so one copy still answers every search. Extra nodes help this index only once it has replicas for them to hold.",
+      "node": "domain",
+      "section": "limits-and-next-steps"
+    }
+  ],
+  "run": [
+    {
+      "say": "Deploy it and save the API address.",
+      "code": "npx cdklocal deploy OpenSearchServiceStack\n\nAPI_ID=$(aws apigatewayv2 get-apis \\\n  --query \"Items[?Name=='movies-search-api'].ApiId | [0]\" --output text)\nMOVIES_SEARCH_URL=\"http://localhost:4566/execute-api/$API_ID/\\$default/movies/search\""
+    },
+    {
+      "say": "Wait until this prints an address. If the domain does not exist, update Floci: older versions did not create it.",
+      "code": "aws opensearch describe-domain --domain-name movies-search \\\n  --query DomainStatus.Endpoint --output text"
+    },
+    {
+      "say": "Load a MovieLens movies.csv file.",
+      "code": "aws s3 cp ./movies.csv s3://movies-data-bucket/raw/movies.csv\naws lambda invoke --function-name opensearch-stack-ingestion-lambda \\\n  --cli-read-timeout 900 /tmp/load.json && cat /tmp/load.json"
+    }
+  ]
+}
