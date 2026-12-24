@@ -62,6 +62,8 @@ test('Test Stack Created', () => {
     FunctionName: 'event-collector-service-events-processing-lambda',
     Runtime: 'python3.13',
     Handler: 'event_processor_lambda_handler.handler',
+    Timeout: 10,
+    MemorySize: 256,
     Environment: {
       Variables: Match.objectLike({
         KINESIS_STREAM_NAME: Match.anyValue(),
@@ -73,6 +75,8 @@ test('Test Stack Created', () => {
     FunctionName: 'event-collector-service-kinesis-to-firehose-lambda',
     Runtime: 'python3.13',
     Handler: 'kinesis_to_firehose_lambda_handler.handler',
+    Timeout: 60,
+    MemorySize: 256,
     Environment: {
       Variables: Match.objectLike({
         FIREHOSE_DELIVERY_STREAM_NAME: Match.anyValue(),
@@ -83,6 +87,10 @@ test('Test Stack Created', () => {
   template.hasResourceProperties('AWS::Lambda::EventSourceMapping', {
     StartingPosition: 'LATEST',
     BatchSize: 100,
+    BisectBatchOnFunctionError: true,
+    FunctionResponseTypes: ['ReportBatchItemFailures'],
+    MaximumRetryAttempts: 5,
+    DestinationConfig: { OnFailure: { Destination: Match.anyValue() } },
     EventSourceArn: Match.anyValue(),
     FunctionName: Match.anyValue(),
   });
@@ -126,6 +134,13 @@ test('Test Stack Created', () => {
           ]),
         }),
       ]),
+    },
+  });
+
+  template.hasResourceProperties('AWS::IAM::Policy', {
+    PolicyName: Match.stringLikeRegexp('^FirehoseRole'),
+    PolicyDocument: {
+      Statement: [Match.objectLike({ Action: Match.arrayWith(['s3:GetBucket*', 's3:List*', 's3:PutObject', 's3:Abort*']) })],
     },
   });
 
@@ -181,9 +196,22 @@ test('Test Stack Created', () => {
         Columns: [
           { Name: 'eventType', Type: 'string' },
           { Name: 'eventId', Type: 'string' },
-          { Name: 'appId', Type: 'string' },
-          { Name: 'userId', Type: 'string' },
-          { Name: 'timestamp', Type: 'double' },
+          { Name: 'transactionId', Type: 'string' },
+          { Name: 'accountId', Type: 'string' },
+          { Name: 'cardId', Type: 'string' },
+          { Name: 'merchantId', Type: 'string' },
+          { Name: 'transactionType', Type: 'string' },
+          { Name: 'channel', Type: 'string' },
+          { Name: 'amount', Type: 'string' },
+          { Name: 'currency', Type: 'string' },
+          { Name: 'country', Type: 'string' },
+          { Name: 'deviceId', Type: 'string' },
+          { Name: 'ipAddress', Type: 'string' },
+          { Name: 'timestamp', Type: 'string' },
+          { Name: 'expectedFraud', Type: 'string' },
+          { Name: 'schemaStatus', Type: 'string' },
+          { Name: 'schemaErrors', Type: 'array<string>' },
+          { Name: 'processedAt', Type: 'string' },
         ],
         SerdeInfo: {
           SerializationLibrary: 'org.openx.data.jsonserde.JsonSerDe',
