@@ -19,6 +19,9 @@ test('creates the movies data bucket and OpenSearch Lambda functions', () => {
 
   template.hasResourceProperties('AWS::OpenSearchService::Domain', {
     DomainName: 'movies-search',
+    DomainEndpointOptions: Match.objectLike({ EnforceHTTPS: true }),
+    EncryptionAtRestOptions: { Enabled: true },
+    NodeToNodeEncryptionOptions: { Enabled: true },
   });
 
   template.hasResourceProperties('AWS::Lambda::Function', {
@@ -79,6 +82,18 @@ test('creates the movies data bucket and OpenSearch Lambda functions', () => {
         domainPath('/movies/_search'),
       ]) }),
       Match.objectLike({ Action: 'es:ESHttpDelete', Effect: 'Allow', Resource: domainPath('/_search/point_in_time') }),
+    ]) },
+  });
+
+  const ingestionRoleId = stack.getLogicalId(
+    stack.node.findChild('IngestionLambda').node.findChild('ServiceRole').node.defaultChild as cdk.CfnResource,
+  );
+  template.hasResourceProperties('AWS::IAM::Policy', {
+    Roles: [{ Ref: ingestionRoleId }],
+    PolicyDocument: { Statement: Match.arrayWith([
+      Match.objectLike({ Action: 'es:DescribeDomain', Resource: domainArn }),
+      Match.objectLike({ Action: ['es:ESHttpHead', 'es:ESHttpPut'], Resource: domainPath('/movies') }),
+      Match.objectLike({ Action: 'es:ESHttpPost', Resource: domainPath('/_bulk') }),
     ]) },
   });
 

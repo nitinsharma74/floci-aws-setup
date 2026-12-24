@@ -7,7 +7,7 @@ import { PolicyStatement, Role, ServicePrincipal } from 'aws-cdk-lib/aws-iam';
 import { Stream, StreamMode } from 'aws-cdk-lib/aws-kinesis';
 import { CfnDeliveryStream } from 'aws-cdk-lib/aws-kinesisfirehose';
 import { Code, Function, Runtime, StartingPosition } from 'aws-cdk-lib/aws-lambda';
-import { KinesisEventSource } from 'aws-cdk-lib/aws-lambda-event-sources';
+import { KinesisEventSource, S3OnFailureDestination } from 'aws-cdk-lib/aws-lambda-event-sources';
 import { BlockPublicAccess, Bucket } from 'aws-cdk-lib/aws-s3';
 import { Construct } from 'constructs';
 
@@ -44,7 +44,8 @@ export class EventCollectorServiceStack extends cdk.Stack {
       assumedBy: new ServicePrincipal('firehose.amazonaws.com'),
     });
 
-    rawEventsBucket.grantWrite(firehoseRole);
+    // Firehose also looks up the bucket's location and lists its uploads, so write access alone is not enough.
+    rawEventsBucket.grantReadWrite(firehoseRole);
 
     const eventsDeliveryStream = new CfnDeliveryStream(this, 'EventsDeliveryStream', {
       deliveryStreamName: 'event-collector-service-events-delivery-stream',
@@ -73,6 +74,8 @@ export class EventCollectorServiceStack extends cdk.Stack {
       code: Code.fromAsset(
         'stacks/event-collector-service-stack/lambda/event-processor-lambda'
       ),
+      timeout: cdk.Duration.seconds(10),
+      memorySize: 256,
       environment: {
         KINESIS_STREAM_NAME: eventsStream.streamName,
       },
@@ -91,6 +94,8 @@ export class EventCollectorServiceStack extends cdk.Stack {
       code: Code.fromAsset(
         'stacks/event-collector-service-stack/lambda/kinesis-to-firehose-lambda'
       ),
+      timeout: cdk.Duration.minutes(1),
+      memorySize: 256,
       environment: {
         FIREHOSE_DELIVERY_STREAM_NAME: eventsDeliveryStream.ref,
       },
@@ -107,6 +112,11 @@ export class EventCollectorServiceStack extends cdk.Stack {
       new KinesisEventSource(eventsStream, {
         startingPosition: StartingPosition.LATEST,
         batchSize: 100,
+        // One bad record must not hold up its shard: retry from it, split the batch, then set it aside in S3 under aws/lambda/.
+        reportBatchItemFailures: true,
+        bisectBatchOnError: true,
+        retryAttempts: 5,
+        onFailure: new S3OnFailureDestination(rawEventsBucket),
       }),
     );
 
@@ -154,12 +164,26 @@ export class EventCollectorServiceStack extends cdk.Stack {
           location: `s3://${rawEventsBucket.bucketName}/events/`,
           inputFormat: 'org.apache.hadoop.mapred.TextInputFormat',
           outputFormat: 'org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat',
+          // Invalid events are stored too, so amount and expectedFraud stay strings: one badly typed value would fail the query.
           columns: [
             { name: 'eventType', type: 'string' },
             { name: 'eventId', type: 'string' },
-            { name: 'appId', type: 'string' },
-            { name: 'userId', type: 'string' },
-            { name: 'timestamp', type: 'double' },
+            { name: 'transactionId', type: 'string' },
+            { name: 'accountId', type: 'string' },
+            { name: 'cardId', type: 'string' },
+            { name: 'merchantId', type: 'string' },
+            { name: 'transactionType', type: 'string' },
+            { name: 'channel', type: 'string' },
+            { name: 'amount', type: 'string' },
+            { name: 'currency', type: 'string' },
+            { name: 'country', type: 'string' },
+            { name: 'deviceId', type: 'string' },
+            { name: 'ipAddress', type: 'string' },
+            { name: 'timestamp', type: 'string' },
+            { name: 'expectedFraud', type: 'string' },
+            { name: 'schemaStatus', type: 'string' },
+            { name: 'schemaErrors', type: 'array<string>' },
+            { name: 'processedAt', type: 'string' },
           ],
           serdeInfo: {
             serializationLibrary: 'org.openx.data.jsonserde.JsonSerDe',

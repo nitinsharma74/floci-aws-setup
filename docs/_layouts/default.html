@@ -1,0 +1,32 @@
+{%- assign slug = page.url | remove: "/" -%}
+{%- assign design = site.data.designs[slug] -%}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% if design %}{{ design.title | escape }} – {% endif %}{{ site.title }}</title>
+  <meta name="description" content="{{ design.summary | default: page.summary | escape }}">
+  <meta name="theme-color" content="#0f0f10">
+  <link rel="icon" href="{{ '/assets/icon.png' | relative_url }}" sizes="180x180">
+  <link rel="icon" href="{{ '/assets/icon.svg' | relative_url }}" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="{{ '/assets/icon.png' | relative_url }}">
+  <link rel="stylesheet" href="{{ '/assets/site.css' | relative_url }}">
+  {%- if design %}
+  <script>document.documentElement.classList.add('js')</script>
+  {%- endif %}
+  {%- if design or page.url == "/" %}
+  {%- assign scripts = "mesh,engine,machines,layout" | split: "," %}
+  {%- if design %}{% assign scripts = scripts | push: "stage" %}{% else %}{% assign scripts = scripts | push: "hero" %}{% endif %}
+  {%- for script in scripts %}
+  <script defer src="{{ '/assets/diagram/' | append: script | append: '.js' | relative_url }}" onerror="document.documentElement.classList.remove('js')"></script>
+  {%- endfor %}
+  {%- endif %}
+</head>
+<body>
+{%- if page.url != "/" %}
+<header class="top"><a href="{{ '/' | relative_url }}">{{ site.title }}</a></header>
+{%- endif %}
+{{ content }}
+</body>
+</html>

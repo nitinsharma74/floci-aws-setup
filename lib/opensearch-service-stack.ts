@@ -43,9 +43,22 @@ export class OpensearchServiceStack extends cdk.Stack {
         // Size of the EBS volume in GiB
         volumeSize: 10,
       },
+      enforceHttps: true,
+      nodeToNodeEncryption: true,
+      encryptionAtRest: { enabled: true },
       // Delete the domain when the stack is destroyed
       removalPolicy: cdk.RemovalPolicy.DESTROY,
     });
+
+    // Lambda runs on x86 here. Ask pip for x86 packages, or a Mac with an ARM chip bundles its own.
+    const bundling: cdk.BundlingOptions = {
+      image: Runtime.PYTHON_3_13.bundlingImage,
+      command: [
+        'bash',
+        '-c',
+        'pip install -r requirements.txt -t /asset-output --platform manylinux2014_x86_64 --only-binary=:all: && cp -au . /asset-output',
+      ],
+    };
 
     const ingestionLambda = new Function(this, 'IngestionLambda', {
       functionName: 'opensearch-stack-ingestion-lambda',
@@ -55,16 +68,7 @@ export class OpensearchServiceStack extends cdk.Stack {
       memorySize: 512,
       code: Code.fromAsset(
         'stacks/opensearch-service-stack/lambda/opensearch_ingestion_lambda',
-        {
-          bundling: {
-            image: Runtime.PYTHON_3_13.bundlingImage,
-            command: [
-              'bash',
-              '-c',
-              'pip install -r requirements.txt -t /asset-output && cp -au . /asset-output',
-            ],
-          },
-        },
+        { bundling },
       ),
       environment: {
         // Floci's CloudFormation Ref can return a synthetic ID for this domain.
@@ -91,15 +95,7 @@ export class OpensearchServiceStack extends cdk.Stack {
       memorySize: 512,
       code: Code.fromAsset(
         'stacks/opensearch-service-stack/lambda/opensearch_search_lambda',
-        {
-          bundling: {
-            image: Runtime.PYTHON_3_13.bundlingImage,
-            command: [
-              'bash', '-c',
-              'pip install -r requirements.txt -t /asset-output && cp -au . /asset-output',
-            ],
-          },
-        },
+        { bundling },
       ),
       environment: {
         OPENSEARCH_DOMAIN: domainName,
@@ -110,8 +106,19 @@ export class OpensearchServiceStack extends cdk.Stack {
     // Ingestion Lambda needs to read the movies dataset from S3
     rawBucket.grantRead(ingestionLambda);
 
-    // Ingestion Lambda needs to write documents to the movies index
-    searchDomain.grantIndexWrite('movies', ingestionLambda);
+    // Ingestion finds the domain, creates the index if it is missing, and writes through the root bulk endpoint.
+    ingestionLambda.addToRolePolicy(new PolicyStatement({
+      actions: ['es:DescribeDomain'],
+      resources: [searchDomain.domainArn],
+    }));
+    ingestionLambda.addToRolePolicy(new PolicyStatement({
+      actions: ['es:ESHttpHead', 'es:ESHttpPut'],
+      resources: [`${searchDomain.domainArn}/movies`],
+    }));
+    ingestionLambda.addToRolePolicy(new PolicyStatement({
+      actions: ['es:ESHttpPost'],
+      resources: [`${searchDomain.domainArn}/_bulk`],
+    }));
 
     // PIT searches use root endpoints; restrict each verb to its specific path.
     searchLambda.addToRolePolicy(new PolicyStatement({

@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/docs_check.py\"",
+            "timeout": 15,
+            "statusMessage": "Checking that the docs match the stacks"
+          }
+        ]
+      }
+    ]
+  }
+}

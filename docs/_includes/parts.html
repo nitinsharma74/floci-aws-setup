@@ -1,0 +1,21 @@
+{%- comment %} The diagram as text: shown without WebGL or JavaScript, and always there for screen readers. {% endcomment -%}
+<ul class="parts" role="list">
+  {%- for n in design.nodes %}
+  <li>
+    {%- if n.service != "client" %}
+    <span class="logo" data-icon="{{ n.service }}" aria-hidden="true">{% include icons/{{ n.service }}.svg %}</span>
+    {%- endif %}
+    <h2>{% if n.number %}{{ n.number }}. {% endif %}{{ n.name | escape }}</h2>
+    <p class="role">{{ n.role | escape }}</p>
+    <p>{{ n.text | escape }}</p>
+    <dl>
+      {%- for s in n.settings %}
+      <dt>{{ s[0] | escape }}</dt><dd>{{ s[1] | escape }}</dd>
+      {%- endfor %}
+      {%- for l in design.links %}{% if l.from == n.id %}{% assign to = design.nodes | where: "id", l.to | first %}
+      <dt>{% case l.kind %}{% when "reply" %}Replies to{% when "trigger" %}Starts{% when "lookup" %}Read by{% else %}Sends data to{% endcase %}</dt><dd>{{ to.name | escape }}, {{ to.role | escape }}{% if l.label %} ({{ l.label | escape }}){% endif %}</dd>
+      {%- endif %}{% endfor %}
+    </dl>
+  </li>
+  {%- endfor %}
+</ul>

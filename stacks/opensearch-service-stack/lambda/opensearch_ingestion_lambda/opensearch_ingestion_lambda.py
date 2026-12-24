@@ -256,6 +256,8 @@ def handler(event, context):
                 "Sample indexing errors: %s",
                 errors[:5],
             )
+            # Fail the run, so that Lambda retries it and counts it as an error. Movies are indexed by ID, so repeating is safe.
+            raise RuntimeError(f"{len(errors)} movies were not indexed")
 
         return {
             "statusCode": 200,
@@ -263,7 +265,7 @@ def handler(event, context):
                 {
                     "message": "Movie ingestion completed",
                     "indexed": indexed_count,
-                    "errors": len(errors),
+                    "errors": 0,
                     "index": OPENSEARCH_INDEX,
                 }
             ),

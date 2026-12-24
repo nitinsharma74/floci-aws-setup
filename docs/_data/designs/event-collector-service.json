@@ -1,0 +1,220 @@
+{
+  "title": "Event Collector Service",
+  "summary": "Events come in over HTTP, pass through Kinesis in order per account, and land in S3 in compressed batches, ready for SQL.",
+  "source": "lib/event-collector-service-stack.ts",
+  "nodes": [
+    {
+      "id": "client",
+      "service": "client",
+      "name": "Client",
+      "at": [0, 0],
+      "number": 1,
+      "role": "sends events",
+      "text": "Any app that posts JSON events. It gets a 202 response once Kinesis has the event, before the event reaches S3.",
+      "settings": {
+        "Request": "POST /events",
+        "Reply": "202 Accepted"
+      },
+      "screen": [
+        "POST",
+        "/events",
+        "{ \"eventId\":",
+        "  \"evt-1\" }"
+      ],
+      "notes": ["One request per event"]
+    },
+    {
+      "id": "api",
+      "service": "api-gateway",
+      "name": "API Gateway",
+      "at": [1, 0],
+      "number": 2,
+      "role": "receives requests",
+      "text": "Receives events and passes each request to the ingestion Lambda.",
+      "settings": {
+        "API": "event-collector-api",
+        "Route": "POST /events"
+      },
+      "notes": ["One route: POST /events"]
+    },
+    {
+      "id": "ingest",
+      "service": "lambda",
+      "name": "AWS Lambda",
+      "at": [2, 0],
+      "number": 3,
+      "role": "validates events",
+      "text": "Tags each event with its schema status and a processing time, then writes it to Kinesis. Invalid events are tagged and kept, not dropped.",
+      "settings": {
+        "Function": "event-collector-service-events-processing-lambda",
+        "Runtime": "Python 3.13",
+        "Partition key": "accountId, then eventId, then a random ID",
+        "Memory": "256 MB",
+        "Timeout": "10 seconds"
+      },
+      "notes": ["Invalid events are tagged, not dropped"]
+    },
+    {
+      "id": "stream",
+      "service": "kinesis",
+      "name": "Kinesis",
+      "at": [3, 0],
+      "number": 4,
+      "role": "in order per account",
+      "text": "Buffers events between ingestion and storage, so each side can run at its own pace.",
+      "settings": {
+        "Stream": "event-collector-service-events-stream",
+        "Capacity": "On-demand"
+      },
+      "notes": ["Records stay in order within a lane"]
+    },
+    {
+      "id": "forward",
+      "service": "lambda",
+      "name": "AWS Lambda",
+      "at": [4, 0],
+      "number": 5,
+      "role": "forwards batches",
+      "text": "Reads batches from Kinesis and sends them to Firehose. It retries refused records, and a batch that still fails after 5 more tries is set aside in S3, so it cannot hold up the stream.",
+      "settings": {
+        "Function": "event-collector-service-kinesis-to-firehose-lambda",
+        "Runtime": "Python 3.13",
+        "Batch size": "Up to 100 records",
+        "Starts from": "Latest record",
+        "Memory": "256 MB",
+        "Timeout": "1 minute"
+      },
+      "notes": ["Up to 100 records per batch"]
+    },
+    {
+      "id": "firehose",
+      "service": "firehose",
+      "name": "Data Firehose",
+      "at": [4, 1],
+      "number": 6,
+      "role": "batches and compresses",
+      "text": "Groups events into compressed files, so S3 does not get one object per event.",
+      "settings": {
+        "Delivery stream": "event-collector-service-events-delivery-stream",
+        "Buffer": "60 seconds or 5 MB, whichever comes first",
+        "Compression": "GZIP"
+      },
+      "notes": ["Events fill the bank, chip by chip", "Empties at 60 seconds or 5 MB, whichever comes first", "Leaves as one GZIP file"]
+    },
+    {
+      "id": "raw",
+      "service": "s3",
+      "name": "Amazon S3",
+      "at": [3, 1],
+      "number": 7,
+      "role": "stores raw events",
+      "text": "Stores compressed event files in folders by year, month, day and hour. Failed deliveries go under errors/, and batches the forwarder gave up on go under aws/lambda/.",
+      "settings": {
+        "Bucket": "event-collector-service-raw-events",
+        "Event files": "events/year=…/month=…/day=…/hour=…/"
+      },
+      "notes": ["A new file lands here"]
+    },
+    {
+      "id": "athena",
+      "service": "athena",
+      "name": "Athena",
+      "at": [2, 1],
+      "number": 8,
+      "role": "queries S3 with SQL",
+      "text": "Reads the event files straight from S3. It uses the Glue table to know their location, format and columns.",
+      "settings": {
+        "Workgroup": "event-collector-service-workgroup"
+      },
+      "screen": ["SELECT *", "FROM", "raw_events"],
+      "notes": ["SQL runs on the files in S3"]
+    },
+    {
+      "id": "glue",
+      "service": "glue",
+      "name": "AWS Glue",
+      "at": [0, 1],
+      "role": "supplies the schema",
+      "text": "Holds the table definition only. Event data does not pass through Glue.",
+      "settings": {
+        "Database": "event_collector",
+        "Table": "raw_events",
+        "Format": "JSON, GZIP",
+        "Columns": "eventType, eventId, transactionId, accountId, cardId, merchantId, transactionType, channel, amount, currency, country, deviceId, ipAddress, timestamp, expectedFraud, schemaStatus, schemaErrors, processedAt"
+      },
+      "screen": ["eventId", "accountId", "amount"],
+      "notes": ["Column names and types, no events"]
+    },
+    {
+      "id": "results",
+      "service": "s3",
+      "name": "Amazon S3",
+      "at": [1, 1],
+      "number": 9,
+      "size": "small",
+      "role": "keeps query results",
+      "text": "Stores the output of every Athena query run in the workgroup.",
+      "settings": {
+        "Bucket": "event-collector-service-athena-results",
+        "Folder": "results/"
+      },
+      "notes": ["One output per query"]
+    }
+  ],
+  "links": [
+    { "from": "client", "to": "api", "kind": "data" },
+    { "from": "api", "to": "ingest", "kind": "data" },
+    { "from": "ingest", "to": "stream", "kind": "data" },
+    { "from": "ingest", "to": "client", "kind": "reply", "label": "202 Accepted" },
+    { "from": "stream", "to": "forward", "kind": "batch" },
+    { "from": "forward", "to": "firehose", "kind": "batch" },
+    { "from": "firehose", "to": "raw", "kind": "batch" },
+    { "from": "raw", "to": "athena", "kind": "query" },
+    { "from": "glue", "to": "athena", "kind": "lookup" },
+    { "from": "athena", "to": "results", "kind": "query" }
+  ],
+  "questions": [
+    {
+      "ask": "One event keeps failing. Does it block the rest?",
+      "answer": "Not for long. Kinesis keeps each shard in order, so a failing batch holds up the events behind it. The forwarder is limited to 5 retries, splits the batch when a call fails, and then sets the failed records aside in S3 and moves on.",
+      "node": "forward",
+      "section": "when-something-fails"
+    },
+    {
+      "ask": "Why put Kinesis between the API and storage?",
+      "answer": "Without it, the Lambda could write straight to Firehose, and that would be enough for storage alone. Kinesis keeps the events for a while and lets several consumers read the same ones independently. Fraud detection could be added later without touching the way events come in.",
+      "node": "stream",
+      "section": "how-the-data-flows"
+    },
+    {
+      "ask": "What does a 202 reply promise the client?",
+      "answer": "That Kinesis has the event. It does not mean the event is in S3: Firehose may still hold it for up to 60 seconds, or until 5 MB has built up.",
+      "node": "client",
+      "section": "request-and-response"
+    },
+    {
+      "ask": "Why keep events that fail validation?",
+      "answer": "Dropping them would hide broken producers. Each one is stored with a status and a list of errors, so you can count and query them in Athena. Only a body that is not a valid JSON object is refused, with a 400.",
+      "node": "ingest",
+      "section": "request-and-response"
+    },
+    {
+      "ask": "How do you avoid one S3 file per event?",
+      "answer": "Firehose collects events and delivers after 60 seconds or 5 MB, whichever comes first. Each delivery is one GZIP file.",
+      "node": "firehose",
+      "section": "how-the-data-flows"
+    },
+    {
+      "ask": "Does this design need the Lambda before Firehose?",
+      "answer": "On AWS, no: Firehose can read from Kinesis directly. It is here because the local emulator, Floci, does not set up that connection correctly.",
+      "node": "forward",
+      "section": "how-the-data-flows"
+    }
+  ],
+  "run": [
+    {
+      "say": "Deploy it and save the API address.",
+      "code": "npx cdklocal deploy EventCollectorServiceStack\n\nAPI_ID=$(aws apigatewayv2 get-apis \\\n  --query \"Items[?Name=='event-collector-api'].ApiId | [0]\" --output text)\nEVENTS_URL=\"http://localhost:4566/execute-api/$API_ID/\\$default/events\""
+    }
+  ]
+}

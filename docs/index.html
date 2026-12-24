@@ -1,0 +1,63 @@
+---
+layout: default
+summary: Each design here is drawn as computer hardware. Follow a request through it, open any service to see what it does, then check yourself.
+---
+{%- assign projects = site.pages | where: "layout", "project" | sort: "url" -%}
+<main class="home">
+  <div>
+    <h1>Take AWS systems apart to see how they work</h1>
+    <ul class="designs" role="list">
+      {%- for p in projects %}
+      {%- assign slug = p.url | remove: "/" %}
+      {%- assign design = site.data.designs[slug] %}
+      {%- unless design %}{% continue %}{% endunless %}
+      <li><h2><a href="{{ p.url | relative_url }}">{{ design.title | escape }}</a></h2><p>{{ design.summary | escape }}</p></li>
+      {%- endfor %}
+    </ul>
+  </div>
+  <div class="hero" aria-hidden="true"><canvas></canvas><span class="logo" hidden>{% include icons/firehose.svg %}</span></div>
+  <details class="run" id="run-locally">
+    <summary>Run it locally with Floci</summary>
+    <p>Floci imitates AWS on your computer, so you can deploy every design without an AWS account. Deploy the ones you want: they do not depend on each other. The commands are for macOS.</p>
+    <ol>
+      <li>
+        <div><h2>Install the tools</h2><p>You also need Docker, running.</p></div>
+        {% highlight bash %}brew install node awscli python floci-io/floci/floci{% endhighlight %}
+      </li>
+      <li>
+        <div><h2>Get the code</h2></div>
+        {% highlight bash %}git clone https://github.com/{{ site.repository }}.git
+cd {{ site.repository | split: "/" | last }}
+npm ci{% endhighlight %}
+      </li>
+      <li>
+        <div><h2>Start Floci</h2><p>Repeat the middle two lines in every new terminal. They point the AWS tools at Floci.</p></div>
+        {% highlight bash %}floci start
+eval "$(floci env)"
+export AWS_ENDPOINT_URL_S3=http://s3.localhost.floci.io:4566
+npx cdklocal bootstrap{% endhighlight %}
+      </li>
+      {%- for p in projects %}
+      {%- assign slug = p.url | remove: "/" %}
+      {%- assign design = site.data.designs[slug] %}
+      {%- if design.run %}
+      <li>
+        <div><h2>Deploy {{ design.title | escape }}</h2><p>Then <a href="{{ p.url | relative_url }}#try-it">try it</a>.</p></div>
+        <div>
+          {%- for step in design.run %}
+          <p>{{ step.say | escape }}</p>
+          {% highlight bash %}{{ step.code }}{% endhighlight %}
+          {%- endfor %}
+        </div>
+      </li>
+      {%- endif %}
+      {%- endfor %}
+      <li>
+        <div><h2>Stop Floci</h2></div>
+        {% highlight bash %}floci stop{% endhighlight %}
+      </li>
+    </ol>
+  </details>
+  <script>if (location.hash === '#run-locally') document.getElementById('run-locally').open = true;</script>
+</main>
+<footer class="foot"><a href="https://github.com/{{ site.repository }}">Source on GitHub</a></footer>
